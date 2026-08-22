@@ -1,0 +1,22 @@
+The soilVAE package as a whole is distributed under the MIT license
+(see the LICENSE file).
+
+- All R and Python source code:
+  (c) 2026 Hugo Rodrigues. MIT license.
+
+- data/datsoilspc.rda:
+  Redistributed unmodified from the 'soilspec' R package,
+  https://github.com/AlexandreWadoux/soilspec,
+  (c) 2020 Alexandre M. J.-C. Wadoux, MIT license.
+  The 'soilspec' package is the companion material to:
+  Wadoux, A.M.J.-C., Malone, B., Minasny, B., Fajardo, M., McBratney, A.B.
+  (2021). Soil Spectral Inference with R. Springer, Cham.
+
+  The dataset originates from the soil survey described in:
+  Geeves, G.W., Cresswell, H.P., Murphy, B.W., Gessler, P.I., Chartres, C.J.,
+  Little, I.P., Bowman, G.M. (1994). Physical, chemical and morphological
+  properties of soils in the wheat-belt of southern NSW and northern Victoria.
+  NSW Department of Conservation and Land Management / CSIRO Division of
+  Soils, Australia.
+
+  See ?datsoilspc for details.

@@ -23,6 +23,8 @@ set.seed(19101991)
 
 This vignette mirrors the main package example (see `README`) and compares a **PLS** baseline to **soilVAE** on the included dataset `datsoilspc`.
 
+The dataset `datsoilspc` is redistributed unmodified from the **soilspec** package (MIT, © 2020 Alexandre M. J.-C. Wadoux); the original survey is Geeves et al. (1994, NSW Department of Conservation and Land Management / CSIRO). See `?datsoilspc`.
+
 > **CRAN/CI note**: this vignette is written to build on systems **without** Python/TensorFlow.  
 > The **VAE training** chunks are automatically skipped unless TensorFlow/Keras are available.
 

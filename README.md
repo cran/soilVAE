@@ -123,6 +123,14 @@ This follows the workflow style commonly used in soil spectral inference
 tutorials (e.g., Wadoux et al., 2021) (Wadoux et al. 2021), with a
 direct comparison between a **PLS baseline** and **soilVAE**.
 
+The example dataset `datsoilspc` (391 soil samples from the wheat-belt of
+southern New South Wales and northern Victoria, Australia) is redistributed
+unmodified from the [soilspec](https://github.com/AlexandreWadoux/soilspec)
+package (MIT, © 2020 Alexandre M. J.-C. Wadoux), the companion package to
+that book. The original survey is Geeves et al. (1994, NSW Department of
+Conservation and Land Management / CSIRO). See `?datsoilspc` and
+`inst/COPYRIGHTS`.
+
 ### Packages
 
 ``` r

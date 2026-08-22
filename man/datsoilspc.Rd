@@ -5,11 +5,22 @@
 \alias{datsoilspc}
 \title{Soil spectroscopy example dataset used in the soilVAE vignettes}
 \format{
-A data.frame or list containing at minimum:
+A data.frame with 391 rows and 5 variables:
 \describe{
-\item{spc}{Numeric matrix/data.frame of reflectance spectra (samples \eqn{\times} wavelengths).}
-\item{TotalCarbon}{Numeric vector of total carbon values.}
+\item{clay}{Clay content (\%).}
+\item{silt}{Silt content (\%).}
+\item{sand}{Sand content (\%).}
+\item{TotalCarbon}{Total carbon (g / 100 g).}
+\item{spc}{Numeric matrix (391 \eqn{\times} 2151) of vis-NIR reflectance
+spectra (350--2500 nm); column names are the wavelengths in nm.}
 }
+}
+\source{
+Redistributed unmodified from the \pkg{soilspec} package by
+Alexandre M. J.-C. Wadoux (MIT license, (c) 2020),
+\url{https://github.com/AlexandreWadoux/soilspec}, companion material to
+Wadoux et al. (2021), \emph{Soil Spectral Inference with R}, Springer.
+See the package's \code{COPYRIGHTS} file for details.
 }
 \description{
 A small soil spectroscopy dataset packaged with \strong{soilVAE} for demonstrating
@@ -18,16 +29,9 @@ resampling, SNV, smoothing) and for comparing a classic PLS baseline model
 against supervised VAE regression via \pkg{soilVAE}.
 }
 \details{
-The object \code{datsoilspc} contains:
-\itemize{
-\item \code{spc}: a numeric matrix (or data.frame) of reflectance spectra, with rows as
-samples and columns as wavelengths (nm). Column names should be interpretable
-as numeric wavelengths.
-\item \code{TotalCarbon}: a numeric vector with the soil total carbon content for each sample.
-}
-
-Depending on the original source, additional columns may be present
-(e.g., sample identifiers or other soil properties).
+The dataset comprises 391 soil samples from the soil survey of the
+wheat-belt of southern New South Wales and northern Victoria, Australia,
+described in Geeves et al. (1994).
 
 The dataset is intended for examples and unit-sized demonstrations.
 It is not meant to be a comprehensive soil spectral library.
@@ -42,5 +46,15 @@ wav <- as.numeric(colnames(spc))
 matplot(wav, t(spc), type = "l", lty = 1,
         xlab = "Wavelength / nm", ylab = "Reflectance")
 
+}
+\references{
+Geeves, G.W., Cresswell, H.P., Murphy, B.W., Gessler, P.I., Chartres, C.J.,
+Little, I.P., Bowman, G.M. (1994). Physical, chemical and morphological
+properties of soils in the wheat-belt of southern NSW and northern Victoria.
+NSW Department of Conservation and Land Management / CSIRO Division of
+Soils, Australia.
+
+Wadoux, A.M.J.-C., Malone, B., Minasny, B., Fajardo, M., McBratney, A.B.
+(2021). Soil Spectral Inference with R. Springer, Cham.
 }
 \keyword{datasets}
