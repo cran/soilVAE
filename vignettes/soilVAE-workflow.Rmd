@@ -5,296 +5,161 @@ vignette: >
   %\VignetteIndexEntry{soilVAE Workflow}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
-bibliography: references.bib
 ---
 
 ```{r setup, include=FALSE}
-knitr::opts_chunk$set(
-  collapse = TRUE,
-  comment = "#>",
-  fig.path = "figures/workflow-",
-  fig.ext  = "png",
-  fig.width = 7,
-  fig.height = 4
-)
-
-set.seed(19101991)
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7, fig.height = 4)
 ```
 
-This vignette mirrors the main package example (see `README`) and compares a **PLS** baseline to **soilVAE** on the included dataset `datsoilspc`.
+This vignette predicts soil carbon from NIR spectra with **soilVAE** and
+compares it with a **PLS** baseline.
 
-The dataset `datsoilspc` is redistributed unmodified from the **soilspec** package (MIT, © 2020 Alexandre M. J.-C. Wadoux); the original survey is Geeves et al. (1994, NSW Department of Conservation and Land Management / CSIRO). See `?datsoilspc`.
+The data are `NIRsoil` from the **prospectr** package. They are loaded from
+**prospectr** when the vignette runs; **soilVAE** itself contains code only and
+bundles no data.
 
-> **CRAN/CI note**: this vignette is written to build on systems **without** Python/TensorFlow.  
-> The **VAE training** chunks are automatically skipped unless TensorFlow/Keras are available.
+> The model runs in Python. Install the backend once with `vae_install()`;
+> soilVAE then finds it in every session. The model-fitting chunks below run
+> only when `vae_available()` is `TRUE` (it never installs anything), and the
+> whole vignette needs the suggested packages **prospectr** and **pls**.
 
-## Packages
+```{r packages, message=FALSE}
+library(soilVAE)
+has_pkgs <- requireNamespace("prospectr", quietly = TRUE) &&
+  requireNamespace("pls", quietly = TRUE)
+has_tf <- has_pkgs && vae_available()
+knitr::opts_chunk$set(eval = has_pkgs)
+# The tuning example fits several models; it runs only outside CRAN checks.
+run_tuning <- has_tf && identical(Sys.getenv("NOT_CRAN"), "true")
+```
 
-```{r, message=FALSE}
-# IMPORTANT: do NOT use devtools in vignettes (it is not available on CRAN/CI runners).
-# Only load packages that are in Imports/Suggests.
-
-for (p in c("prospectr", "pls", "reticulate", "soilVAE")) {
-  if (!requireNamespace(p, quietly = TRUE)) {
-    stop("Package '", p, "' is required to build this vignette. ",
-         "Please install it (it should be installed automatically from Suggests/Imports during checks).")
-  }
-}
-
+```{r attach, message=FALSE}
 library(prospectr)
 library(pls)
-library(reticulate)
-library(soilVAE)
 ```
 
 ## Data
 
-```{r}
-data("datsoilspc", package = "soilVAE")
-str(datsoilspc, max.level = 1)
+`NIRsoil` holds 825 soil samples with NIR absorbance spectra (1100–2498 nm)
+and laboratory values. The target here is total carbon (`Ciso`, %). The data
+come with a calibration/test split (`train`).
+
+```{r data}
+data("NIRsoil", package = "prospectr")
+d <- NIRsoil[is.finite(NIRsoil$Ciso), ]
+table(set = ifelse(d$train == 1, "calibration", "test"))
 ```
 
-## Utility: evaluation metrics (base R)
+## Preprocessing
 
-```{r}
-eval_quant <- function(y, yhat) {
-  y <- as.numeric(y); yhat <- as.numeric(yhat)
-  ok <- is.finite(y) & is.finite(yhat)
-  y <- y[ok]; yhat <- yhat[ok]
+Standard normal variate (SNV) removes scatter. No further scaling is needed:
+`vae_fit()` centres each band and divides all bands by one overall SD (the
+default `scale_x = "global"`, which keeps the shape of the spectrum), and
+stores these statistics in the model, so `vae_predict()` scales new spectra the
+same way. (PLS centres the data itself.)
 
-  if (length(y) < 3) {
-    return(list(n = length(y), ME = NA_real_, MAE = NA_real_, RMSE = NA_real_,
-                R2 = NA_real_, RPIQ = NA_real_, RPD = NA_real_))
-  }
+```{r preprocess}
+X <- standardNormalVariate(d$spc)
+cal <- d$train == 1
 
-  err <- yhat - y
-  me <- mean(err)
-  mae <- mean(abs(err))
-  rmse <- sqrt(mean(err^2))
+y <- d$Ciso
+X_cal <- X[cal, ];  y_cal <- y[cal]
+X_te  <- X[!cal, ]; y_te  <- y[!cal]
 
-  ss_res <- sum((y - yhat)^2)
-  ss_tot <- sum((y - mean(y))^2)
-  r2 <- if (ss_tot == 0) NA_real_ else 1 - ss_res / ss_tot
+wl <- as.numeric(colnames(d$spc))
+matplot(wl, t(standardNormalVariate(d$spc[1:30, ])), type = "l", lty = 1,
+        col = "grey40", xlab = "Wavelength (nm)", ylab = "SNV absorbance")
+```
 
-  rpiq <- stats::IQR(y) / rmse
-  rpd  <- stats::sd(y) / rmse
+## Metrics
 
-  list(n = length(y), ME = me, MAE = mae, RMSE = rmse, R2 = r2, RPIQ = rpiq, RPD = rpd)
-}
-
-as_df_metrics <- function(x) {
-  data.frame(
-    n = x$n,
-    ME = round(x$ME, 2),
-    MAE = round(x$MAE, 2),
-    RMSE = round(x$RMSE, 2),
-    R2 = round(x$R2, 2),
-    RPIQ = round(x$RPIQ, 2),
-    RPD = round(x$RPD, 2),
-    stringsAsFactors = FALSE
-  )
+```{r metrics}
+metrics <- function(obs, pred) {
+  rmse <- sqrt(mean((obs - pred)^2))
+  c(R2   = 1 - sum((obs - pred)^2) / sum((obs - mean(obs))^2),
+    RMSE = rmse,
+    RPIQ = IQR(obs) / rmse)
 }
 ```
 
-## Spectra preprocessing (reflectance → absorbance → resample → SNV → movav)
+## Baseline: PLS
 
-```{r}
-# Reflectance → absorbance
-spcA <- log(1 / as.matrix(datsoilspc$spc))
+The number of components is chosen by 10-fold cross-validation on the
+calibration set.
 
-# Resample to 5 nm
-oldWavs <- as.numeric(colnames(spcA))
-newWavs <- seq(min(oldWavs), max(oldWavs), by = 5)
-
-spcARs <- prospectr::resample(
-  X = spcA,
-  wav = oldWavs,
-  new.wav = newWavs,
-  interpol = "linear"
-)
-
-# SNV + moving average
-spcASnv   <- prospectr::standardNormalVariate(spcARs)
-spcAMovav <- prospectr::movav(spcASnv, w = 11)
-
-# Store in object to match book-style workflows
-datsoilspc$spcAMovav <- spcAMovav
+```{r pls}
+set.seed(1)
+pls_fit <- plsr(y_cal ~ X_cal, ncomp = 30, validation = "CV")
+ncomp <- which.min(RMSEP(pls_fit)$val[1, 1, -1])
+pls_pred <- predict(pls_fit, X_te, ncomp = ncomp)[, 1, 1]
+round(metrics(y_te, pls_pred), 3)
 ```
 
-```{r spectra-plot, fig.alt="Preprocessed spectra (SNV + movav)", fig.cap="Preprocessed spectra (SNV + movav)"}
-matplot(
-  x = as.numeric(colnames(datsoilspc$spcAMovav)),
-  y = t(datsoilspc$spcAMovav),
-  xlab = "Wavelength / nm",
-  ylab = "Absorbance (SNV + movav)",
-  type = "l", lty = 1,
-  col = rgb(0.5, 0.5, 0.5, alpha = 0.25)
-)
+## soilVAE
+
+A fifth of the calibration samples is held out for early stopping: training
+stops when the **prediction** error on these samples stops improving, and the
+best weights are kept. Early stopping starts after a warm-up of `patience`
+epochs. (Passing `validation_split = 0.2` instead of
+`X_val`/`y_val` does the same split inside `vae_fit()`.)
+
+```{r vae, eval = has_tf}
+set.seed(1)
+va <- sample(nrow(X_cal), round(0.2 * nrow(X_cal)))
+
+model <- vae_build(input_dim = ncol(X_cal), seed = 1L)
+vae_fit(model, X_cal[-va, ], y_cal[-va], X_cal[va, ], y_cal[va],
+        epochs = 300L, patience = 20L)
+
+vae_pred <- vae_predict(model, X_te)
+round(metrics(y_te, vae_pred), 3)
 ```
 
-## Split: calibration (datC) vs test (datV)
+The training history shows the validation prediction loss that early stopping
+watched:
 
-```{r}
-set.seed(19101991)
-calId <- sample(seq_len(nrow(datsoilspc)), size = round(0.75 * nrow(datsoilspc)))
-
-datC <- datsoilspc[calId, ]
-datV <- datsoilspc[-calId, ]
+```{r history, eval = has_tf}
+h <- vae_history(model)
+plot(h$val_y_loss, type = "l", xlab = "Epoch", ylab = "Validation y loss (standardised)")
 ```
 
-## Baseline: PLS (train on datC, evaluate on datV)
+### Tuning
 
-```{r pls, fig.alt="PLS CV performance", fig.cap="PLS CV performance"}
-maxc <- 30
-pls_fit <- pls::plsr(
-  TotalCarbon ~ spcAMovav,
-  data = datC,
-  method = "oscorespls",
-  ncomp = maxc,
-  validation = "CV"
-)
+`tune_vae_train_val()` fits a grid of configurations on a train/validation
+split; `select_best_from_grid()` picks one. Each configuration gets its own
+seed, so a tuning run is reproducible. (This chunk is skipped during CRAN
+checks because it fits several models.)
 
-plot(pls_fit, "val", main = "PLS CV performance", xlab = "Number of components")
+```{r tune, eval = run_tuning}
+grid <- data.frame(latent_dim = c(16L, 32L), dropout = 0.1, lr = 5e-4,
+                   beta_kl = 1e-3, alpha_y = 1, epochs = 300L,
+                   batch_size = 64L, patience = 20L)
+grid$hidden_enc <- list(c(512L, 256L), c(512L, 256L))
+grid$hidden_dec <- list(c(256L, 512L), c(256L, 512L))
+
+tuned <- tune_vae_train_val(X_cal[-va, ], y_cal[-va], X_cal[va, ], y_cal[va],
+                            seed = 1, grid_vae = grid)
+tuned$tuning_df[, c("latent_dim", "R2_val", "RMSE_val")]
+select_best_from_grid(tuned$tuning_df, "rmse")$best$latent_dim
 ```
 
-```{r}
-nc <- 14
+## Comparison on the test set
 
-pls_pred_C <- as.numeric(predict(pls_fit, ncomp = nc, newdata = datC$spcAMovav))
-pls_pred_V <- as.numeric(predict(pls_fit, ncomp = nc, newdata = datV$spcAMovav))
-
-pls_cal <- eval_quant(datC$TotalCarbon, pls_pred_C)
-pls_tst <- eval_quant(datV$TotalCarbon, pls_pred_V)
-
-rbind(
-  cbind(Model = "PLS", Split = "Calibration (datC)", as_df_metrics(pls_cal)),
-  cbind(Model = "PLS", Split = "TEST (datV)",        as_df_metrics(pls_tst))
-)
+```{r compare, eval = has_tf}
+round(rbind(PLS = metrics(y_te, pls_pred), soilVAE = metrics(y_te, vae_pred)), 3)
+plot(y_te, vae_pred, xlab = "Observed Ciso (%)", ylab = "Predicted Ciso (%)",
+     pch = 16, col = "grey30")
+abline(0, 1, lty = 2)
 ```
 
-## soilVAE: supervised VAE regression (skips automatically if TF/Keras unavailable)
+## Saving a model
 
-```{r}
-has_py <- reticulate::py_available(initialize = FALSE)
-has_tf <- FALSE
-if (has_py) {
-  try(reticulate::py_config(), silent = TRUE)
-  has_tf <- reticulate::py_module_available("tensorflow") &&
-            reticulate::py_module_available("keras")
-}
+A fitted model, including the predictor and target scaling, is saved to one
+`.keras` file:
 
-has_py
-has_tf
-```
-
-### Prepare matrices (scale **X** using train stats; keep **y** in original units)
-
-```{r}
-# Predictors
-X_tr <- scale(as.matrix(datC$spcAMovav))
-X_center <- attr(X_tr, "scaled:center")
-X_scale  <- attr(X_tr, "scaled:scale")
-X_te <- scale(as.matrix(datV$spcAMovav), center = X_center, scale = X_scale)
-
-# Target (no transform, keep original units like the PLS baseline)
-y_tr <- as.numeric(datC$TotalCarbon)
-y_te <- as.numeric(datV$TotalCarbon)
-
-dim(X_tr)
-length(y_tr)
-```
-
-### Fit and evaluate (only runs when TF/Keras is available)
-
-```{r, eval=has_tf}
-# If needed, pin an env *before* importing TF/Keras:
-# soilVAE::vae_configure(conda = "soilvae-tf")
-
-# Internal split from datC -> train/val for early stopping + model selection
-set.seed(19101991)
-idx <- seq_len(nrow(X_tr))
-val_id <- sample(idx, size = max(1L, round(0.20 * length(idx))))
-tr_id  <- setdiff(idx, val_id)
-
-X_int_tr <- X_tr[tr_id, , drop = FALSE]
-y_int_tr <- y_tr[tr_id]
-
-X_int_va <- X_tr[val_id, , drop = FALSE]
-y_int_va <- y_tr[val_id]
-
-# A small-but-useful grid
-grid_vae <- data.frame(
-  latent_dim = c(8L, 16L, 32L, 64L),
-  dropout    = c(0.2, 0.3),
-  lr         = c(5e-4),
-  beta_kl    = c(0.01),
-  alpha_y    = c(5),
-  epochs     = c(500L),
-  batch_size = c(64L, 128L),
-  patience   = c(50L),
-  stringsAsFactors = FALSE
-)
-grid_vae$hidden_enc <- list(c(512L, 256L, 128L))
-grid_vae$hidden_dec <- list(c(128L, 256L, 512L))
-
-tuned <- soilVAE::tune_vae_train_val(
-  X_tr = X_int_tr, y_tr = y_int_tr,
-  X_va = X_int_va, y_va = y_int_va,
-  seed = 19101991,
-  grid_vae = grid_vae
-)
-
-best <- soilVAE::select_best_from_grid(tuned$tuning_df, selection_metric = "euclid")
-cfg <- best$best
-
-m <- soilVAE::vae_build(
-  input_dim  = ncol(X_tr),
-  hidden_enc = as.integer(strsplit(cfg$hidden_enc_str, "-")[[1]]),
-  hidden_dec = as.integer(strsplit(cfg$hidden_dec_str, "-")[[1]]),
-  latent_dim = as.integer(cfg$latent_dim),
-  dropout    = as.numeric(cfg$dropout),
-  lr         = as.numeric(cfg$lr),
-  beta_kl    = as.numeric(cfg$beta_kl),
-  alpha_y    = as.numeric(cfg$alpha_y)
-)
-
-soilVAE::vae_fit(
-  model = m,
-  X = X_int_tr, y = y_int_tr,
-  X_val = X_int_va, y_val = y_int_va,
-  epochs = as.integer(cfg$epochs),
-  batch_size = as.integer(cfg$batch_size),
-  patience = as.integer(cfg$patience),
-  verbose = 0L
-)
-
-# Predict on: internal train, internal val, and external TEST (datV)
-yhat_int_tr <- soilVAE::vae_predict(m, X_int_tr)
-yhat_int_va <- soilVAE::vae_predict(m, X_int_va)
-yhat_te     <- soilVAE::vae_predict(m, X_te)
-
-vae_tr <- eval_quant(y_int_tr, yhat_int_tr)
-vae_va <- eval_quant(y_int_va, yhat_int_va)
-vae_te <- eval_quant(y_te, yhat_te)
-
-rbind(
-  cbind(Model = "soilVAE", Split = "Train (internal)", as_df_metrics(vae_tr)),
-  cbind(Model = "soilVAE", Split = "Val (internal)",   as_df_metrics(vae_va)),
-  cbind(Model = "soilVAE", Split = "TEST (datV)",      as_df_metrics(vae_te))
-)
-```
-
-## Final comparison table (PLS vs soilVAE)
-
-```{r, eval=has_tf}
-tab <- rbind(
-  cbind(Model = "PLS",    Split = "Calibration (datC)", as_df_metrics(pls_cal)),
-  cbind(Model = "PLS",    Split = "TEST (datV)",        as_df_metrics(pls_tst)),
-  cbind(Model = "soilVAE",Split = "Train (internal)",   as_df_metrics(vae_tr)),
-  cbind(Model = "soilVAE",Split = "Val (internal)",     as_df_metrics(vae_va)),
-  cbind(Model = "soilVAE",Split = "TEST (datV)",        as_df_metrics(vae_te))
-)
-
-row.names(tab) <- NULL
-tab
+```{r save, eval = has_tf}
+f <- tempfile(fileext = ".keras")
+vae_save(model, f)
+model2 <- vae_load(f)
+all.equal(vae_predict(model2, X_te), vae_pred)
 ```

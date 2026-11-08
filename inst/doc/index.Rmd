@@ -1,8 +1,0 @@
----
-title: "soilVAE vignettes"
-output: rmarkdown::html_vignette
-vignette: >
-  %\VignetteIndexEntry{soilVAE vignettes}
-  %\VignetteEngine{knitr::rmarkdown}
-  %\VignetteEncoding{UTF-8}
----

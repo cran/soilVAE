@@ -10,37 +10,62 @@ vae_build(
   hidden_dec = c(256L, 512L),
   latent_dim = 32L,
   dropout = 0.1,
-  lr = 0.001,
-  beta_kl = 1,
-  alpha_y = 1
+  lr = 5e-04,
+  beta_kl = 0.001,
+  alpha_y = 1,
+  l2 = 1e-04,
+  seed = NULL
 )
 }
 \arguments{
-\item{input_dim}{integer}
+\item{input_dim}{Number of predictors (columns of \code{X}).}
 
-\item{hidden_enc}{integer vector}
+\item{hidden_enc}{Integer vector of encoder layer sizes (one or more).}
 
-\item{hidden_dec}{integer vector}
+\item{hidden_dec}{Integer vector of decoder layer sizes (one or more).}
 
-\item{latent_dim}{integer}
+\item{latent_dim}{Latent dimension.}
 
-\item{dropout}{numeric}
+\item{dropout}{Dropout rate after each hidden layer, in [0, 1) (0 for none).}
 
-\item{lr}{numeric learning rate}
+\item{lr}{Adam learning rate (default \code{5e-4}).}
 
-\item{beta_kl}{numeric}
+\item{beta_kl}{Weight of the KL term (default \code{1e-3}; 0 turns the
+model into a plain supervised autoencoder).}
 
-\item{alpha_y}{numeric}
+\item{alpha_y}{Weight of the regression term (default 1).}
+
+\item{l2}{L2 penalty on the weights of the hidden layers (default
+\code{1e-4}; 0 for none).}
+
+\item{seed}{Optional integer seed for weight initialisation and latent
+sampling (seeds Python, NumPy and TensorFlow). Use it for reproducible fits.}
 }
 \value{
-A fitted 'Python' 'Keras' model object (VAEReg).
+A compiled 'Python' 'Keras' model object (VAEReg), not yet fitted.
 }
 \description{
-Build a supervised VAE regression model (VAEReg)
+The model encodes \code{x} into a Gaussian latent space, reconstructs
+\code{x} from a latent sample, and predicts \code{y} from the latent mean.
+It minimises
+\deqn{\mathrm{MSE}(x, \hat x) + \beta\,\mathrm{KL} + \alpha\,\mathrm{MSE}(y_s, \hat y_s)}
+where the reconstruction error is averaged over features and \eqn{y_s} is
+\code{y} standardised by \code{vae_fit()}, so the three terms are on
+comparable scales whatever the number of predictors or the units of
+\code{y}.
+}
+\details{
+By default \code{vae_fit()} also centres and scales the predictors and stores
+the scaling in the model, so raw (but preprocessed, e.g. SNV) spectra can be
+passed to both \code{vae_fit()} and \code{vae_predict()}.
 }
 \examples{
-\dontrun{
-  vae_configure()
-  model <- vae_build(input_dim = 100L)
+if (vae_available()) {
+  model <- vae_build(input_dim = 100L, seed = 1L)
+  model$count_params()
 }
+}
+\references{
+Kingma, D. P. and Welling, M. (2014). Auto-encoding variational
+Bayes. \doi{10.48550/arXiv.1312.6114}
 }

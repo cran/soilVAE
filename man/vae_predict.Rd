@@ -2,28 +2,33 @@
 % Please edit documentation in R/vae_predict.R
 \name{vae_predict}
 \alias{vae_predict}
-\title{Predict y using VAEReg (via latent z -> y_head)}
+\title{Predict y with VAEReg}
 \usage{
 vae_predict(model, X)
 }
 \arguments{
-\item{model}{Python VAEReg}
+\item{model}{Fitted Python VAEReg.}
 
-\item{X}{matrix}
+\item{X}{Numeric matrix or data frame with the same columns as the training
+data (finite values only), or a numeric vector for a single sample. If
+both have column names, the columns are matched by name.}
 }
 \value{
 Numeric vector of predicted values.
 }
 \description{
-Predict y using VAEReg (via latent z -> y_head)
+Deterministic: the prediction is computed from the latent mean, so
+repeated calls on the same data return identical values. New data are
+scaled with the training statistics stored by \code{vae_fit()}, and results
+are in the original units of \code{y}.
 }
 \examples{
-\dontrun{
-  vae_configure()
-  X <- matrix(rnorm(200), nrow = 20, ncol = 10)
-  y <- rnorm(20)
-  model <- vae_build(input_dim = ncol(X))
-  vae_fit(model, X, y, epochs = 5L)
-  preds <- vae_predict(model, X)
+if (vae_available()) {
+  X <- matrix(rnorm(2000), nrow = 200, ncol = 10)
+  y <- X[, 1] - X[, 2] + rnorm(200, sd = 0.1)
+  model <- vae_build(input_dim = ncol(X), hidden_enc = 32L, hidden_dec = 32L,
+                     latent_dim = 4L, seed = 1L)
+  vae_fit(model, X, y, epochs = 30L)
+  head(vae_predict(model, X))
 }
 }

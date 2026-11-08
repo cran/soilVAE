@@ -4,46 +4,50 @@
 #' @param y_tr Train response numeric.
 #' @param X_va Validation predictors matrix.
 #' @param y_va Validation response numeric.
-#' @param seed Integer seed.
+#' @param seed Integer seed. Configuration \code{i} is built with seed
+#'   \code{seed + i}, so a tuning run is reproducible.
 #' @param grid_vae Data frame with required columns: \code{hidden_enc} (list), \code{hidden_dec} (list),
-#'   \code{latent_dim}, \code{dropout}, \code{lr}, \code{beta_kl}, \code{alpha_y}, \code{epochs}, \code{batch_size}, \code{patience}.
+#'   \code{latent_dim}, \code{dropout}, \code{lr}, \code{beta_kl}, \code{alpha_y}, \code{epochs}, \code{batch_size}, \code{patience};
+#'   optionally \code{l2} (default \code{1e-4}).
 #' @return A list with \code{grid} (input grid) and \code{tuning_df} (metrics per config).
 #' @examples
-#' \dontrun{
-#'   vae_configure()
-#'   X <- matrix(rnorm(500), nrow = 50, ncol = 10)
-#'   y <- rnorm(50)
-#'   grid <- data.frame(
-#'     latent_dim = 4L, dropout = 0.1, lr = 0.001,
-#'     beta_kl = 1, alpha_y = 1, epochs = 5L,
-#'     batch_size = 16L, patience = 3L
-#'   )
-#'   grid$hidden_enc <- list(c(32L, 16L))
-#'   grid$hidden_dec <- list(c(16L, 32L))
-#'   result <- tune_vae_train_val(
-#'     X_tr = X[1:40, ], y_tr = y[1:40],
-#'     X_va = X[41:50, ], y_va = y[41:50],
-#'     grid_vae = grid
-#'   )
+#' \donttest{
+#' if (vae_available()) {
+#'   X <- matrix(rnorm(1500), nrow = 150, ncol = 10)
+#'   y <- X[, 1] - X[, 2] + rnorm(150, sd = 0.1)
+#'   grid <- data.frame(latent_dim = c(2L, 4L), dropout = 0.1, lr = 5e-4,
+#'                      beta_kl = 1e-3, alpha_y = 1, epochs = 5L,
+#'                      batch_size = 50L, patience = 3L)
+#'   grid$hidden_enc <- list(16L, 16L)
+#'   grid$hidden_dec <- list(16L, 16L)
+#'   res <- tune_vae_train_val(X[1:100, ], y[1:100], X[101:150, ], y[101:150],
+#'                             seed = 1, grid_vae = grid)
+#'   res$tuning_df[, c("latent_dim", "R2_val", "RMSE_val")]
+#' }
 #' }
 #' @export
 tune_vae_train_val <- function(X_tr, y_tr, X_va, y_va, seed = 123, grid_vae) {
 
   .soilvae_assert_tf()
-  set.seed(seed)
-
-  X_tr <- as.matrix(X_tr)
-  X_va <- as.matrix(X_va)
-  y_tr <- as.numeric(y_tr)
-  y_va <- as.numeric(y_va)
 
   grid <- as.data.frame(grid_vae, stringsAsFactors = FALSE)
+  if (nrow(grid) < 1L) stop("grid_vae has no rows.", call. = FALSE)
+  need <- c("hidden_enc", "hidden_dec", "latent_dim", "dropout", "lr", "beta_kl",
+            "alpha_y", "epochs", "batch_size", "patience")
+  miss <- setdiff(need, names(grid))
+  if (length(miss))
+    stop("grid_vae is missing columns: ", paste(miss, collapse = ", "), call. = FALSE)
+  if (!is.list(grid$hidden_enc) || !is.list(grid$hidden_dec))
+    stop("grid_vae$hidden_enc and $hidden_dec must be list columns ",
+         "(e.g. grid$hidden_enc <- list(c(512L, 256L))).", call. = FALSE)
   ncfg <- nrow(grid)
   rows <- vector("list", ncfg)
 
   for (i in seq_len(ncfg)) {
     g <- grid[i, , drop = FALSE]
 
+    # Free the previous configuration's graph and memory
+    .keras()$backend$clear_session()
     m <- vae_build(
       input_dim  = ncol(X_tr),
       hidden_enc = g$hidden_enc[[1]],
@@ -52,7 +56,9 @@ tune_vae_train_val <- function(X_tr, y_tr, X_va, y_va, seed = 123, grid_vae) {
       dropout    = as.numeric(g$dropout),
       lr         = as.numeric(g$lr),
       beta_kl    = as.numeric(g$beta_kl),
-      alpha_y    = as.numeric(g$alpha_y)
+      alpha_y    = as.numeric(g$alpha_y),
+      l2         = if (!is.null(g$l2)) as.numeric(g$l2) else 1e-4,
+      seed       = as.integer(seed) + i
     )
 
     vae_fit(
@@ -67,8 +73,8 @@ tune_vae_train_val <- function(X_tr, y_tr, X_va, y_va, seed = 123, grid_vae) {
 
     yhat <- vae_predict(m, X_va)
 
-    ok <- is.finite(y_va) & is.finite(yhat)
-    yy <- y_va[ok]; pp <- yhat[ok]
+    ok <- is.finite(yhat)
+    yy <- as.numeric(y_va)[ok]; pp <- yhat[ok]
 
     mse <- mean((yy - pp)^2)
     rmse <- sqrt(mse)
@@ -88,6 +94,7 @@ tune_vae_train_val <- function(X_tr, y_tr, X_va, y_va, seed = 123, grid_vae) {
       lr      = as.numeric(g$lr),
       beta_kl = as.numeric(g$beta_kl),
       alpha_y = as.numeric(g$alpha_y),
+      l2      = if (!is.null(g$l2)) as.numeric(g$l2) else 1e-4,
       epochs = as.integer(g$epochs),
       batch_size = as.integer(g$batch_size),
       patience = as.integer(g$patience),
@@ -126,6 +133,15 @@ select_best_from_grid <- function(tuning_df, selection_metric = c("euclid", "rms
   if (length(miss) > 0) {
     stop("select_best_from_grid(): missing columns: ", paste(miss, collapse = ", "), call. = FALSE)
   }
+
+  ok <- is.finite(df$RMSE_val) & (selection_metric %in% c("rmse") |
+          (is.finite(df$R2_val) & is.finite(df$RPIQ_val)))
+  if (selection_metric == "r2")   ok <- is.finite(df$R2_val)
+  if (selection_metric == "rpiq") ok <- is.finite(df$RPIQ_val)
+  if (!any(ok))
+    stop("select_best_from_grid(): no configuration has finite values of the ",
+         "selection metric.", call. = FALSE)
+  df <- df[ok, , drop = FALSE]
 
   if (selection_metric == "rmse") {
     best_i <- which.min(df$RMSE_val)

@@ -13,40 +13,80 @@ vae_fit(
   epochs = 80L,
   batch_size = 64L,
   patience = 10L,
-  verbose = 0L
+  verbose = 0L,
+  reduce_lr = TRUE,
+  validation_split = 0,
+  scale_x = c("global", "band", "none")
 )
 }
 \arguments{
-\item{model}{Python VAEReg object from vae_build()}
+\item{model}{Python VAEReg object from \code{vae_build()}.}
 
-\item{X}{matrix (n x p)}
+\item{X}{Numeric predictor matrix or data frame (n x p) of finite values.
+Its column names, if any, are stored and checked by \code{vae_predict()}.}
 
-\item{y}{numeric vector (n)}
+\item{y}{Numeric response (length n), finite values only.}
 
-\item{X_val}{optional matrix}
+\item{X_val, y_val}{Optional validation predictors (same columns as
+\code{X}) and response. Give both or neither.}
 
-\item{y_val}{optional numeric vector}
+\item{epochs}{Maximum number of epochs.}
 
-\item{epochs}{integer}
+\item{batch_size}{Mini-batch size.}
 
-\item{batch_size}{integer}
+\item{patience}{Early-stopping patience in epochs (only with validation data).}
 
-\item{patience}{integer for early stopping (only if validation provided)}
+\item{verbose}{0, 1 or 2, passed to Keras.}
 
-\item{verbose}{0/1/2}
+\item{reduce_lr}{With validation data, halve the learning rate when the
+validation prediction loss stops improving (default \code{TRUE}).}
+
+\item{validation_split}{Share of the training rows held out for validation
+when \code{X_val} is not given (default 0: no validation, no early
+stopping). Rows are drawn with R's random number generator, so use
+\code{set.seed()} for a reproducible split.}
+
+\item{scale_x}{How to scale the predictors (stored in the model and applied
+to new data automatically):
+\describe{
+\item{\code{"global"} (default, or \code{TRUE})}{centre each predictor
+and divide all of them by one overall SD. This keeps the relative
+size of the predictors, which suits spectra: noisy bands with little
+variance are not inflated.}
+\item{\code{"band"}}{centre and scale each predictor by its own SD, for
+predictors on unrelated scales.}
+\item{\code{"none"} (or \code{FALSE})}{no scaling, if you scale
+\code{X} yourself.}
+}}
 }
 \value{
-The fitted model, invisibly.
+The fitted model, invisibly (it is also updated in place). Use
+\code{vae_history()} for the per-epoch losses.
 }
 \description{
-Fit VAEReg
+Standardises \code{y} and, by default, \code{X} with training statistics.
+Both are stored in the model, so \code{vae_predict()} scales new data the
+same way and returns the original units of \code{y}.
+}
+\details{
+With validation data (\code{X_val}/\code{y_val}, or a share of the training
+rows via \code{validation_split}), training stops when the validation
+\emph{prediction} loss stops improving and the best weights are restored,
+and the learning rate is halved when that loss stalls. Neither happens
+during the first \code{patience} epochs (a warm-up), because early
+validation losses are noisy.
+
+All inputs are checked before the model is changed. Calling
+\code{vae_fit()} again on the same model continues training from the
+current weights, with the scaling recomputed from the new data; build a new
+model with \code{vae_build()} to start afresh.
 }
 \examples{
-\dontrun{
-  vae_configure()
-  X <- matrix(rnorm(200), nrow = 20, ncol = 10)
-  y <- rnorm(20)
-  model <- vae_build(input_dim = ncol(X))
-  vae_fit(model, X, y, epochs = 5L)
+if (vae_available()) {
+  X <- matrix(rnorm(2000), nrow = 200, ncol = 10)
+  y <- X[, 1] - X[, 2] + rnorm(200, sd = 0.1)
+  model <- vae_build(input_dim = ncol(X), hidden_enc = 32L, hidden_dec = 32L,
+                     latent_dim = 4L, seed = 1L)
+  vae_fit(model, X, y, validation_split = 0.2, epochs = 30L)
 }
 }

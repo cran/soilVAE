@@ -2,29 +2,29 @@
 % Please edit documentation in R/vae_configure.R
 \name{vae_configure}
 \alias{vae_configure}
-\title{Configure Python / reticulate for soilVAE}
+\title{Select the Python environment for soilVAE}
 \usage{
 vae_configure(python = NULL, venv = NULL, conda = NULL)
 }
 \arguments{
-\item{python}{Path to python executable (optional).}
+\item{python}{Path to a 'Python' executable.}
 
-\item{venv}{Name of virtualenv to use (optional).}
+\item{venv}{Name or path of a virtual environment.}
 
-\item{conda}{Name of conda env to use (optional).}
+\item{conda}{Name of a conda environment.}
 }
 \value{
-TRUE invisibly.
+\code{TRUE}, invisibly.
 }
 \description{
-Configure Python / reticulate for soilVAE
+Call it at the start of an R session, before any other soilVAE function:
+once 'Python' has started, 'reticulate' cannot switch to another one. It is
+needed only for an environment other than \code{"r-soilvae"} (the one
+\code{vae_install()} creates and soilVAE uses by default).
 }
 \examples{
 \dontrun{
-  # Let reticulate auto-detect Python
-  vae_configure()
-
-  # Or point to an existing virtual environment
-  vae_configure(venv = "r-soilvae")
+  vae_configure(venv = "my-tf-env")
+  vae_available()
 }
 }

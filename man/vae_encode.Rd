@@ -2,28 +2,28 @@
 % Please edit documentation in R/vae_predict.R
 \name{vae_encode}
 \alias{vae_encode}
-\title{Extract latent embeddings (z) from VAEReg}
+\title{Extract latent embeddings from VAEReg}
 \usage{
 vae_encode(model, X)
 }
 \arguments{
-\item{model}{Python VAEReg}
+\item{model}{Fitted Python VAEReg.}
 
-\item{X}{matrix}
+\item{X}{Numeric matrix or data frame with the same columns as the training
+data, or a numeric vector for a single sample.}
 }
 \value{
 Matrix of latent embeddings (samples x latent_dim).
 }
 \description{
-Extract latent embeddings (z) from VAEReg
+Returns the latent mean of each sample (deterministic).
 }
 \examples{
-\dontrun{
-  vae_configure()
-  X <- matrix(rnorm(200), nrow = 20, ncol = 10)
-  y <- rnorm(20)
-  model <- vae_build(input_dim = ncol(X))
-  vae_fit(model, X, y, epochs = 5L)
-  z <- vae_encode(model, X)
+if (vae_available()) {
+  X <- matrix(rnorm(2000), nrow = 200, ncol = 10)
+  model <- vae_build(input_dim = ncol(X), hidden_enc = 32L, hidden_dec = 32L,
+                     latent_dim = 4L, seed = 1L)
+  vae_fit(model, X, X[, 1], epochs = 20L)
+  dim(vae_encode(model, X))
 }
 }

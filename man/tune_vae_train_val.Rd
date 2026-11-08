@@ -15,10 +15,12 @@ tune_vae_train_val(X_tr, y_tr, X_va, y_va, seed = 123, grid_vae)
 
 \item{y_va}{Validation response numeric.}
 
-\item{seed}{Integer seed.}
+\item{seed}{Integer seed. Configuration \code{i} is built with seed
+\code{seed + i}, so a tuning run is reproducible.}
 
 \item{grid_vae}{Data frame with required columns: \code{hidden_enc} (list), \code{hidden_dec} (list),
-\code{latent_dim}, \code{dropout}, \code{lr}, \code{beta_kl}, \code{alpha_y}, \code{epochs}, \code{batch_size}, \code{patience}.}
+\code{latent_dim}, \code{dropout}, \code{lr}, \code{beta_kl}, \code{alpha_y}, \code{epochs}, \code{batch_size}, \code{patience};
+optionally \code{l2} (default \code{1e-4}).}
 }
 \value{
 A list with \code{grid} (input grid) and \code{tuning_df} (metrics per config).
@@ -27,21 +29,18 @@ A list with \code{grid} (input grid) and \code{tuning_df} (metrics per config).
 Tune VAEReg on a train/validation split
 }
 \examples{
-\dontrun{
-  vae_configure()
-  X <- matrix(rnorm(500), nrow = 50, ncol = 10)
-  y <- rnorm(50)
-  grid <- data.frame(
-    latent_dim = 4L, dropout = 0.1, lr = 0.001,
-    beta_kl = 1, alpha_y = 1, epochs = 5L,
-    batch_size = 16L, patience = 3L
-  )
-  grid$hidden_enc <- list(c(32L, 16L))
-  grid$hidden_dec <- list(c(16L, 32L))
-  result <- tune_vae_train_val(
-    X_tr = X[1:40, ], y_tr = y[1:40],
-    X_va = X[41:50, ], y_va = y[41:50],
-    grid_vae = grid
-  )
+\donttest{
+if (vae_available()) {
+  X <- matrix(rnorm(1500), nrow = 150, ncol = 10)
+  y <- X[, 1] - X[, 2] + rnorm(150, sd = 0.1)
+  grid <- data.frame(latent_dim = c(2L, 4L), dropout = 0.1, lr = 5e-4,
+                     beta_kl = 1e-3, alpha_y = 1, epochs = 5L,
+                     batch_size = 50L, patience = 3L)
+  grid$hidden_enc <- list(16L, 16L)
+  grid$hidden_dec <- list(16L, 16L)
+  res <- tune_vae_train_val(X[1:100, ], y[1:100], X[101:150, ], y[101:150],
+                            seed = 1, grid_vae = grid)
+  res$tuning_df[, c("latent_dim", "R2_val", "RMSE_val")]
+}
 }
 }
